@@ -6,10 +6,14 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { ArrowLeft, Plus, X } from 'lucide-react'
+import { ArrowLeft, Plus, X, Eye, Edit } from 'lucide-react'
 import Link from 'next/link'
 import { generateSlug, calculateReadTime } from '@/lib/utils'
-import RichTextEditor from '@/components/ui/rich-text-editor'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import rehypeHighlight from 'rehype-highlight'
+import 'highlight.js/styles/github.css'
+import toast from 'react-hot-toast'
 
 export default function EditBlogPostPage() {
   const router = useRouter()
@@ -19,6 +23,7 @@ export default function EditBlogPostPage() {
   const [isLoading, setIsLoading] = useState(false)
   const [isUploading, setIsUploading] = useState(false)
   const [isFetching, setIsFetching] = useState(true)
+  const [editorMode, setEditorMode] = useState<'edit' | 'preview'>('edit')
   const [formData, setFormData] = useState({
     id: '',
     title: '',
@@ -52,11 +57,11 @@ export default function EditBlogPostPage() {
             isPublished: post.isPublished
           })
         } else {
-          alert('Blog post not found')
+          toast.error('Blog post not found')
           router.push('/dashboard/blog')
         }
       } catch (error) {
-        alert('Failed to fetch blog post')
+        toast.error('Failed to fetch blog post')
         router.push('/dashboard/blog')
       } finally {
         setIsFetching(false)
@@ -69,6 +74,9 @@ export default function EditBlogPostPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setIsLoading(true)
+    
+    // Show loading toast
+    const loadingToast = toast.loading('Updating blog post...')
 
     try {
       const currentDate = new Date().toISOString().split('T')[0]
@@ -89,13 +97,17 @@ export default function EditBlogPostPage() {
       })
 
       if (response.ok) {
-        router.push('/dashboard/blog')
+        toast.success('Blog post updated successfully! 🎉', { id: loadingToast })
+        // Small delay to show success message before redirect
+        setTimeout(() => {
+          router.push('/dashboard/blog')
+        }, 1000)
       } else {
         const error = await response.json()
-        alert('Error: ' + error.error)
+        toast.error(`Error: ${error.error}`, { id: loadingToast })
       }
     } catch (error) {
-      alert('Failed to update blog post')
+      toast.error('Failed to update blog post', { id: loadingToast })
     } finally {
       setIsLoading(false)
     }
@@ -127,6 +139,7 @@ export default function EditBlogPostPage() {
     if (!file) return
 
     setIsUploading(true)
+    const uploadToast = toast.loading('Uploading featured image...')
 
     try {
       const formData = new FormData()
@@ -144,12 +157,13 @@ export default function EditBlogPostPage() {
           ...prev,
           featuredImage: result.url
         }))
+        toast.success('Featured image uploaded successfully! 🖼️', { id: uploadToast })
       } else {
         const error = await response.json()
-        alert('Upload failed: ' + error.error)
+        toast.error(`Upload failed: ${error.error}`, { id: uploadToast })
       }
     } catch (error) {
-      alert('Upload failed')
+      toast.error('Upload failed', { id: uploadToast })
     } finally {
       setIsUploading(false)
     }
@@ -251,15 +265,69 @@ export default function EditBlogPostPage() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="content">Content *</Label>
-              <RichTextEditor
-                content={formData.content}
-                onChange={(content) => setFormData(prev => ({ ...prev, content }))}
-                placeholder="Write your blog post content here..."
-              />
-              <p className="text-sm text-gray-500">
+              <div className="flex justify-between items-center">
+                <Label htmlFor="content">Content *</Label>
+                <div className="flex space-x-2">
+                  <Button
+                    type="button"
+                    variant={editorMode === 'edit' ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setEditorMode('edit')}
+                  >
+                    <Edit className="mr-2 h-4 w-4" />
+                    Edit
+                  </Button>
+                  <Button
+                    type="button"
+                    variant={editorMode === 'preview' ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setEditorMode('preview')}
+                  >
+                    <Eye className="mr-2 h-4 w-4" />
+                    Preview
+                  </Button>
+                </div>
+              </div>
+              
+              {editorMode === 'edit' ? (
+                <textarea
+                  id="content"
+                  value={formData.content}
+                  onChange={(e) => setFormData(prev => ({ ...prev, content: e.target.value }))}
+                  className="w-full h-96 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-brand-gold font-mono text-sm"
+                  placeholder="Write your blog post content in Markdown..."
+                  required
+                />
+              ) : (
+                <div className="border border-gray-300 rounded-md p-4 h-96 overflow-auto prose max-w-none">
+                  <ReactMarkdown 
+                    remarkPlugins={[remarkGfm]}
+                    rehypePlugins={[rehypeHighlight]}
+                  >
+                    {formData.content}
+                  </ReactMarkdown>
+                </div>
+              )}
+              
+              <p className="text-sm text-gray-500 mt-2">
                 Estimated read time: {calculateReadTime(formData.content)} minutes
               </p>
+              
+              {editorMode === 'edit' && (
+                <div className="bg-gray-50 p-4 rounded-md">
+                  <h4 className="font-medium text-gray-700 mb-2">Markdown Cheat Sheet</h4>
+                  <div className="grid grid-cols-2 gap-2 text-sm text-gray-600">
+                    <div><code># Heading</code> - H1</div>
+                    <div><code>## Heading</code> - H2</div>
+                    <div><code>*italic*</code> - Italic</div>
+                    <div><code>**bold**</code> - Bold</div>
+                    <div><code>[link](url)</code> - Link</div>
+                    <div><code>![alt](url)</code> - Image</div>
+                    <div><code>- List item</code> - List</div>
+                    <div><code>```code```</code> - Code</div>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="space-y-4">
